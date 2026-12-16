@@ -77,7 +77,7 @@ Session data is stored under `~/.agentundo/sessions/<id>/`. Delete shims move ta
 - Trash is retained after restoration; there is no automatic cleanup or retention limit. Check disk use and sensitive contents.
 - Hooks for Claude Code and Codex are optional: `agentundo hook claude` or `agentundo hook codex`. They modify the respective user settings file and keep a backup. Review hook trust prompts and restart the client.
 
-See the [project site](https://sidkhuntia.github.io/agentundo/) for more information.
+See the [project site](https://agentundo-ett.pages.dev/) for more information.
 
 ## Try the accident safely
 
