@@ -17,14 +17,23 @@ func main() throws -> Int32 {
     guard args.first == "--", args.count > 1 else { throw Failure(usage) }
     let s = try start(cwd, wrapped: true)
     defer { try? stop(s) }
-    let p = process(["/usr/bin/env"] + args.dropFirst())
-    var child = env
-    child["PATH"] = root + "/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
-    child["AGENTUNDO_SESSION"] = s.id
-    p.environment = child
-    try p.run()
-    p.waitUntilExit()
-    return p.terminationStatus + (p.terminationReason == .uncaughtSignal ? 128 : 0)
+    // Foundation.Process creates a separate process group on macOS. An
+    // interactive child then receives SIGTTIN on its first terminal read.
+    // With default spawn attributes the child shares our foreground group.
+    let command = ["/usr/bin/env", "PATH=" + root + "/bin:" + (env["PATH"] ?? "/usr/bin:/bin"),
+                   "AGENTUNDO_SESSION=" + s.id] + args.dropFirst()
+    var argv = command.map { strdup($0) } + [nil]
+    defer { for ptr in argv { free(ptr) } }
+    guard !argv.dropLast().contains(where: { $0 == nil }) else { throw Failure("out of memory") }
+    var pid: pid_t = 0
+    let result = posix_spawn(&pid, "/usr/bin/env", nil, nil, &argv, environ)
+    guard result == 0 else { throw Failure(String(cString: strerror(result))) }
+    var status: Int32 = 0
+    while waitpid(pid, &status, 0) == -1 {
+      if errno != EINTR { throw Failure(String(cString: strerror(errno))) }
+    }
+    let signalNumber = status & 0x7f
+    return signalNumber == 0 ? (status >> 8) & 0xff : 128 + signalNumber
   case "diff": try diff(Session.load(args.first))
   case "restore":
     let snapshot = args.contains("--snapshot")
