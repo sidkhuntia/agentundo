@@ -5,10 +5,32 @@ func main() throws -> Int32 {
   var args = Array(CommandLine.arguments.dropFirst())
   let name = (CommandLine.arguments[0] as NSString).lastPathComponent
   if ["rm", "rmdir", "unlink"].contains(name) { return try shim(name, args) }
-  let usage =
-    "agentundo start | stop [id] | wrap -- cmd ... | diff [id] | restore <path|--all> [id] [--force] [--snapshot] | hook <claude|codex>"
+  let usage = """
+    agentundo 0.2.0 — local file recovery for macOS
+
+    Folder history (APFS, no sudo)
+      agentundo enable | disable | status
+      agentundo protect <folder> | unprotect <folder>
+      agentundo checkpoint | history [folder]
+      agentundo recover <checkpoint-id> <absolute-path> [--force]
+
+    Agent sessions
+      agentundo wrap -- <command> [arguments...]
+      agentundo start | stop [session-id] | diff [session-id]
+      agentundo restore <path|--all> [session-id] [--force] [--snapshot]
+      agentundo hook <claude|codex>
+    """
   let cmd = args.isEmpty ? "help" : args.removeFirst()
   switch cmd {
+  case "--version", "version": print("agentundo 0.2.0")
+  case "enable", "disable", "_serve", "status":
+    guard args.isEmpty else { throw Failure(usage) }
+    _ = umask(0o077)
+    try serviceCommand(cmd)
+    if cmd == "status" { try historyCommand([cmd]) }
+  case "protect", "unprotect", "checkpoint", "history", "recover":
+    _ = umask(0o077)
+    try historyCommand([cmd] + args)
   case "start": print(try start(cwd).exports, terminator: "")
   case "stop": try stop(Session.load(args.first))
   case "_watch":
@@ -20,8 +42,11 @@ func main() throws -> Int32 {
     // Foundation.Process creates a separate process group on macOS. An
     // interactive child then receives SIGTTIN on its first terminal read.
     // With default spawn attributes the child shares our foreground group.
-    let command = ["/usr/bin/env", "PATH=" + root + "/bin:" + (env["PATH"] ?? "/usr/bin:/bin"),
-                   "AGENTUNDO_SESSION=" + s.id] + args.dropFirst()
+    let command =
+      [
+        "/usr/bin/env", "PATH=" + root + "/bin:" + (env["PATH"] ?? "/usr/bin:/bin"),
+        "AGENTUNDO_SESSION=" + s.id,
+      ] + args.dropFirst()
     var argv = command.map { strdup($0) } + [nil]
     defer { for ptr in argv { free(ptr) } }
     guard !argv.dropLast().contains(where: { $0 == nil }) else { throw Failure("out of memory") }
